@@ -1104,6 +1104,17 @@ Probar 'node --check de los .mjs' {
     }
 }
 
+# ---------------------------------------------------------------- reconexión automática de la bandeja
+. (Join-Path $Raiz 'lib\Bandeja.ps1')
+Probar 'bandeja: reconecta sola tras 2 lecturas sin VPN y espera entre intentos fallidos' {
+    $ahora = Get-Date; $nunca = [datetime]::MinValue
+    Afirmar (Debe-AutoReconectar $true $true 2 $nunca $ahora 300) 'debe reconectar tras perder la VPN'
+    Afirmar (-not (Debe-AutoReconectar $true $true 1 $nunca $ahora 300)) 'una sola lectura sin VPN no basta'
+    Afirmar (-not (Debe-AutoReconectar $true $true 5 $ahora.AddSeconds(-60) $ahora 300)) 'debe esperar tras un intento fallido'
+    Afirmar (Debe-AutoReconectar $true $true 5 $ahora.AddSeconds(-301) $ahora 300) 'debe reintentar pasado el plazo'
+    Afirmar (-not (Debe-AutoReconectar $false $true 5 $nunca $ahora 300)) 'autoReconectar=false lo desactiva'
+    Afirmar (-not (Debe-AutoReconectar $true $false 5 $nunca $ahora 300)) 'con -SinConectar y sin VPN previa no conecta'
+}
 # ---------------------------------------------------------------- final
 Remove-Item $Tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''

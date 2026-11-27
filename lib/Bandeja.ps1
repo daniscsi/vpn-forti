@@ -91,6 +91,16 @@ function Iconos-Bandeja([string]$Carpeta) {
     return $r
 }
 
+# ---------------------------------------------------------------- reconexión automática
+function Debe-AutoReconectar([bool]$Activado, [bool]$QuiereVpn, [int]$LecturasSin, [datetime]$UltimoIntento, [datetime]$Ahora, [int]$ReintentoSeg) {
+    # Lógica pura: ¿la bandeja debe lanzar «asegurar» por su cuenta?
+    # - $QuiereVpn: hubo VPN desde que se abrió la bandeja, o se abrió para conectar (sin -SinConectar).
+    # - $LecturasSin: lecturas seguidas sin VPN; se exigen 2 para no reconectar por un fallo suelto del DNS.
+    # - $UltimoIntento: último «asegurar» lanzado (MinValue si después ha habido VPN); entre intentos
+    #   fallidos se esperan $ReintentoSeg s (cada intento abre FortiClient y pide un PIN por correo).
+    return [bool]($Activado -and $QuiereVpn -and $LecturasSin -ge 2 -and ($Ahora - $UltimoIntento).TotalSeconds -ge $ReintentoSeg)
+}
+
 # ---------------------------------------------------------------- bandeja
 function Conectando-OtraInstancia {
     # ¿Hay un conectar/asegurar en marcha? El mutex de Conectar solo existe mientras vive ese proceso.
@@ -127,6 +137,7 @@ function Reconectar-Bandeja {
     try {
         $script:BHijo = Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList $a -WindowStyle Hidden -PassThru
         [void]$script:BHijo.Handle   # sin tocar Handle, en PS 5.1 ExitCode sale vacío
+        $script:BUltIntento = Get-Date
         Log 'Bandeja: reconectando (asegurar).'
         Poner-EstadoBandeja 'reconectando'
     } catch { Log "Bandeja: no se pudo lanzar la reconexión: $($_.Exception.Message)"; $script:BHijo = $null }
@@ -140,14 +151,27 @@ function Tic-Bandeja {
             if (-not $script:BHijo.HasExited) { Poner-EstadoBandeja 'reconectando'; return }
             $rc = $script:BHijo.ExitCode; $script:BHijo = $null
             Log "Bandeja: la reconexión ha terminado con el código $rc."
-            if ($rc -ne 0) { $script:BIcono.ShowBalloonTip(8000, 'vpn-forti', "No se ha podido reconectar la VPN (código $rc). Detalle en el registro.", 'Warning') }
+            if ($rc -ne 0) {
+                $reintento = if ($Cfg.autoReconectar) { " Se reintentará en $([Math]::Ceiling([int]$Cfg.reintentoBandejaSeg / 60)) min." } else { '' }
+                $script:BIcono.ShowBalloonTip(8000, 'vpn-forti', "No se ha podido reconectar la VPN (código $rc).$reintento Detalle en el registro.", 'Warning')
+            }
             $script:BUltima = [datetime]::MinValue
         }
         if (Conectando-OtraInstancia) { Poner-EstadoBandeja 'reconectando'; $script:BOtra = $true; return }
         if ($script:BOtra) { $script:BOtra = $false; $script:BUltima = [datetime]::MinValue }
         if (((Get-Date) - $script:BUltima).TotalSeconds -ge [int]$Cfg.intervaloBandejaSeg) {
             $script:BUltima = Get-Date
-            Poner-EstadoBandeja $(if ((Get-Estado).conectada) { 'conectada' } else { 'sinvpn' })
+            $con = [bool](Get-Estado).conectada
+            Poner-EstadoBandeja $(if ($con) { 'conectada' } else { 'sinvpn' })
+            if ($con) {
+                $script:BQuiereVpn = $true; $script:BLecturasSin = 0; $script:BUltIntento = [datetime]::MinValue
+            } else {
+                $script:BLecturasSin++
+                if (Debe-AutoReconectar ([bool]$Cfg.autoReconectar) $script:BQuiereVpn $script:BLecturasSin $script:BUltIntento (Get-Date) ([int]$Cfg.reintentoBandejaSeg)) {
+                    Log "Bandeja: sin VPN en $($script:BLecturasSin) lecturas seguidas; reconexión automática."
+                    Reconectar-Bandeja
+                }
+            }
         }
     } catch { Log "Bandeja: $($_.Exception.Message)" }
 }
@@ -253,6 +277,7 @@ function Iniciar-Bandeja([bool]$Conectar) {
         $script:BPorBajar = 0; $script:BAviso = $null; $script:BClaveGlobo = $null; $script:BClaveCache = @{ Entrada = $null; Clave = $null }; $script:BFetch = $null; $script:BActualizando = $false
         $script:BUltDisco = Get-Date; $script:BFetchIni = [datetime]::MinValue
         $script:BEstado = $null; $script:BHijo = $null; $script:BOtra = $false; $script:BUltima = [datetime]::MinValue
+        $script:BQuiereVpn = $Conectar; $script:BLecturasSin = 0; $script:BUltIntento = [datetime]::MinValue
 
         $menu = New-Object System.Windows.Forms.ContextMenuStrip
         $script:BMiEstado = New-Object System.Windows.Forms.ToolStripMenuItem 'Comprobando la VPN…'
@@ -297,6 +322,7 @@ function Iniciar-Bandeja([bool]$Conectar) {
 
         $e = Get-Estado
         $script:BUltima = Get-Date
+        if ($e.conectada) { $script:BQuiereVpn = $true }
         Poner-EstadoBandeja $(if ($e.conectada) { 'conectada' } else { 'sinvpn' })
         if ($Conectar -and -not $e.conectada) { Reconectar-Bandeja }
 

@@ -285,6 +285,8 @@ Lo crea `instalar.ps1` a partir de `config.ejemplo.json` (no se sube a git). Se 
 | `pin.segundoPlano` | `true` por defecto: Edge arranca fuera de la pantalla y solo se trae delante si Outlook pide iniciar sesión. `false` lo deja visible (`--explorar` siempre es visible). |
 | `pin.borrarLeidos` | `false`: «Borrar los correos leídos» (ver «Privacidad del correo»). La bandeja la cambia desde su menú. |
 | `intervaloBandejaSeg` | `15`: cada cuánto mira la bandeja si hay VPN |
+| `autoReconectar` | `true`: la bandeja reconecta sola si la VPN se cae (p. ej. desconexión por inactividad) |
+| `reintentoBandejaSeg` | `300`: espera entre intentos automáticos fallidos de la bandeja |
 | `consola.modo` | vacío: modo de arranque de la consola de FortiClient, `A`, `B`, `C` o `D` (ver «La consola de FortiClient no abre»). Lo escribe `probar-arranque -Guardar` (y el instalador); vacío significa probar por orden A, B, C, D. |
 | `consola.esperaSeg` | `40`: lo que espera a que aparezca la ventana de la consola al abrirla |
 | `consola.pruebaSeg` | `30`: lo que espera cada modo en `probar-arranque` |
@@ -391,7 +393,7 @@ No abre, cierra ni mata FortiClient. Con efectos visibles (se saltan con `-SinGu
 - punto **ámbar**: reconectando (la propia bandeja u otra app está haciendo `conectar`/`asegurar`);
 - punto **rojo**: sin VPN.
 
-Al abrirse, si no hay VPN, reconecta (salvo con `-SinConectar`). Si ya hay una bandeja abierta, la segunda le pide que reconecte y sale. Al abrirse comprueba también si hay actualizaciones (`actualizar.ps1`), como `vpn.cmd`; si se ha actualizado, se relanza sola con la versión nueva. Una bandeja que ya lleva tiempo abierta sigue con la versión con la que arrancó hasta que se cierra, pero avisa cuando hay una nueva (ver «Aviso de versión nueva»).
+Al abrirse, si no hay VPN, reconecta (salvo con `-SinConectar`). Si la VPN se cae después (desconexión por inactividad, corte de red…), la bandeja lo detecta en dos lecturas seguidas sin VPN y reconecta sola (`asegurar`); si el intento falla, reintenta cada `reintentoBandejaSeg` s. Con `-SinConectar` solo lo hace si ha llegado a haber VPN. Se desactiva con `autoReconectar: false`. Si ya hay una bandeja abierta, la segunda le pide que reconecte y sale. Al abrirse comprueba también si hay actualizaciones (`actualizar.ps1`), como `vpn.cmd`; si se ha actualizado, se relanza sola con la versión nueva. Una bandeja que ya lleva tiempo abierta sigue con la versión con la que arrancó hasta que se cierra, pero avisa cuando hay una nueva (ver «Aviso de versión nueva»).
 
 Menú del botón derecho:
 
