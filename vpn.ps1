@@ -708,7 +708,14 @@ function Buscar-AlertaSeguridad {
     # Diálogo Win32 (#32770) «Alerta de seguridad» que abre FortiTray al conectar por IP.
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     $A = [System.Windows.Automation.AutomationElement]
-    foreach ($w in $A::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition)) {
+    # FindAll sobre el escritorio falla a veces («Error no reconocido», visto el 30/11 justo al pasar FortiClient a la
+    # pantalla del token): se trata como «sin alerta en esta vuelta» y se anota solo la primera vez.
+    try { $ventanas = $A::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) }
+    catch {
+        if (-not $script:FalloBuscarAlerta) { $script:FalloBuscarAlerta = $true; Log "No se han podido listar las ventanas para buscar la alerta de seguridad; se reintenta: $($_.Exception.InnerException.Message)" }
+        return [IntPtr]::Zero
+    }
+    foreach ($w in $ventanas) {
         try {
             if ($w.Current.ClassName -ne '#32770' -or $w.Current.Name -notmatch '^(Alerta de seguridad|Security Alert)$') { continue }
             $proc = (Get-Process -Id $w.Current.ProcessId -ErrorAction Stop).ProcessName
