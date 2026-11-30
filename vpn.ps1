@@ -214,6 +214,14 @@ function Unir([System.Collections.IDictionary]$A, [System.Collections.IDictionar
 
 foreach ($a in $script:Avisos) { Log "Aviso: $a" }
 
+# Cualquier error no controlado queda en vpn.log: la bandeja lanza las órdenes ocultas y el stderr se pierde.
+# «break» mantiene el comportamiento de siempre (el script termina con el código 1).
+trap {
+    $ii = $_.InvocationInfo
+    Log "Error no controlado: $($_.Exception.GetType().Name): $($_.Exception.Message) (línea $($ii.ScriptLineNumber): $(([string]$ii.Line).Trim()))"
+    break
+}
+
 $script:AyudanteCargado = $false
 function Cargar-Ayudante {
     if ($script:AyudanteCargado) { return }
@@ -873,8 +881,11 @@ function Conectar {
 
         # 6) Espera: PIN del correo, errores de FortiClient y estado
         $limite = $inicio.AddSeconds([int]$Cfg.esperaSeg)
-        $pin = $null; $tokenMetido = $false; $ultimoEstado = [datetime]::MinValue
+        $pin = $null; $tokenMetido = $false; $ultimoEstado = [datetime]::MinValue; $ultimoFallo = $null
         while ((Get-Date) -lt $limite) {
+          # Un fallo suelto (p. ej. al leer la consola justo cuando FortiClient pasa a la pantalla del código)
+          # no debe tumbar la espera: se anota (una vez por mensaje distinto) y se reintenta. Salir hace exit, no lanza.
+          try {
             if (((Get-Date) - $ultimoEstado).TotalSeconds -ge 2) {
                 $ultimoEstado = Get-Date
                 $e = Get-Estado
@@ -920,6 +931,10 @@ function Conectar {
                 if ($pan.BotonToken) { [void][VpnForti.Ui]::AccionPorDefecto($pan.BotonToken) } else { [void][VpnForti.Ui]::Pulsar($h, 0x0D, $false) }
                 $tokenMetido = $true
             }
+          } catch {
+            $m = "$($_.Exception.GetType().Name): $($_.Exception.Message) (línea $($_.InvocationInfo.ScriptLineNumber))"
+            if ($m -ne $ultimoFallo) { Log "Fallo en la espera del PIN; sigo esperando. $m"; $ultimoFallo = $m }
+          }
             Start-Sleep -Milliseconds 700
         }
         Salir 2 (Unir (Get-Estado) @{ mensaje = "La VPN no se ha conectado en $($Cfg.esperaSeg) s" })
