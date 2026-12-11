@@ -95,10 +95,10 @@ function Iconos-Bandeja([string]$Carpeta) {
 function Debe-AutoReconectar([bool]$Activado, [bool]$QuiereVpn, [int]$LecturasSin, [datetime]$UltimoIntento, [datetime]$Ahora, [int]$ReintentoSeg) {
     # Lógica pura: ¿la bandeja debe lanzar «asegurar» por su cuenta?
     # - $QuiereVpn: hubo VPN desde que se abrió la bandeja, o se abrió para conectar (sin -SinConectar).
-    # - $LecturasSin: lecturas seguidas sin VPN; se exigen 2 para no reconectar por un fallo suelto del DNS.
+    # - $LecturasSin: lecturas seguidas sin VPN; basta 1: si se ha caído, se reconecta en esa misma lectura (decisión del usuario: el tiempo es crítico).
     # - $UltimoIntento: último «asegurar» lanzado (MinValue si después ha habido VPN); entre intentos
     #   fallidos se esperan $ReintentoSeg s (cada intento abre FortiClient y pide un PIN por correo).
-    return [bool]($Activado -and $QuiereVpn -and $LecturasSin -ge 2 -and ($Ahora - $UltimoIntento).TotalSeconds -ge $ReintentoSeg)
+    return [bool]($Activado -and $QuiereVpn -and $LecturasSin -ge 1 -and ($Ahora - $UltimoIntento).TotalSeconds -ge $ReintentoSeg)
 }
 
 # ---------------------------------------------------------------- bandeja

@@ -1108,8 +1108,8 @@ Probar 'node --check de los .mjs' {
 . (Join-Path $Raiz 'lib\Bandeja.ps1')
 Probar 'bandeja: reconecta sola tras 2 lecturas sin VPN y espera entre intentos fallidos' {
     $ahora = Get-Date; $nunca = [datetime]::MinValue
-    Afirmar (Debe-AutoReconectar $true $true 2 $nunca $ahora 300) 'debe reconectar tras perder la VPN'
-    Afirmar (-not (Debe-AutoReconectar $true $true 1 $nunca $ahora 300)) 'una sola lectura sin VPN no basta'
+    Afirmar (Debe-AutoReconectar $true $true 1 $nunca $ahora 300) 'debe reconectar a la primera lectura sin VPN'
+    Afirmar (-not (Debe-AutoReconectar $true $true 0 $nunca $ahora 300)) 'sin lecturas sin VPN no reconecta'
     Afirmar (-not (Debe-AutoReconectar $true $true 5 $ahora.AddSeconds(-60) $ahora 300)) 'debe esperar tras un intento fallido'
     Afirmar (Debe-AutoReconectar $true $true 5 $ahora.AddSeconds(-301) $ahora 300) 'debe reintentar pasado el plazo'
     Afirmar (-not (Debe-AutoReconectar $false $true 5 $nunca $ahora 300)) 'autoReconectar=false lo desactiva'
