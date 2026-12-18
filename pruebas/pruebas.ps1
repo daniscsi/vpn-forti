@@ -1106,7 +1106,7 @@ Probar 'node --check de los .mjs' {
 
 # ---------------------------------------------------------------- reconexión automática de la bandeja
 . (Join-Path $Raiz 'lib\Bandeja.ps1')
-Probar 'bandeja: reconecta sola tras 2 lecturas sin VPN y espera entre intentos fallidos' {
+Probar 'bandeja: reconecta sola a la primera lectura sin VPN y espera entre intentos fallidos' {
     $ahora = Get-Date; $nunca = [datetime]::MinValue
     Afirmar (Debe-AutoReconectar $true $true 1 $nunca $ahora 300) 'debe reconectar a la primera lectura sin VPN'
     Afirmar (-not (Debe-AutoReconectar $true $true 0 $nunca $ahora 300)) 'sin lecturas sin VPN no reconecta'
@@ -1114,6 +1114,34 @@ Probar 'bandeja: reconecta sola tras 2 lecturas sin VPN y espera entre intentos 
     Afirmar (Debe-AutoReconectar $true $true 5 $ahora.AddSeconds(-301) $ahora 300) 'debe reintentar pasado el plazo'
     Afirmar (-not (Debe-AutoReconectar $false $true 5 $nunca $ahora 300)) 'autoReconectar=false lo desactiva'
     Afirmar (-not (Debe-AutoReconectar $true $false 5 $nunca $ahora 300)) 'con -SinConectar y sin VPN previa no conecta'
+}
+Probar 'bandeja: «Reconectar ahora» lanza, corta el intento en marcha o ignora la repetición inmediata' {
+    $ahora = Get-Date
+    Igual (Decidir-ReconectarAhora $false ([datetime]::MinValue) $ahora) 'lanzar'
+    Igual (Decidir-ReconectarAhora $false $ahora.AddSeconds(-1) $ahora) 'lanzar' 'sin intento vivo no se espera nada'
+    Igual (Decidir-ReconectarAhora $true $ahora.AddSeconds(-60) $ahora) 'relanzar'
+    Igual (Decidir-ReconectarAhora $true $ahora.AddSeconds(-1) $ahora) 'ignorar' 'cada intento pide un PIN: un clic repetido no corta el recién lanzado'
+}
+Probar 'bandeja: «Reconectar ahora» mata el intento propio colgado y lanza otro que reabre la consola' {
+    Nuevo-Escenario
+    $script:Lanzados = New-Object System.Collections.Generic.List[string]
+    function Reconectar-Bandeja([switch]$ReiniciarConsola) { $script:Lanzados.Add("reiniciar=$ReiniciarConsola;hijo=$([bool]$script:BHijo)") }
+    $p = Start-Process (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoProfile -Command "Start-Sleep 60"' -WindowStyle Hidden -PassThru
+    [void]$p.Handle
+    try {
+        $script:BHijo = $p; $script:BUltIntento = (Get-Date).AddSeconds(-60)
+        Reconectar-Ahora
+        Afirmar ($p.WaitForExit(5000)) 'el intento colgado sigue vivo'
+        Igual $script:Lanzados 'reiniciar=True;hijo=False' 'BHijo debe quedar vacío antes de relanzar (si no, saldría el globo de error)'
+        $script:Lanzados.Clear(); $script:BHijo = $null
+        Reconectar-Ahora
+        Igual $script:Lanzados 'reiniciar=False;hijo=False' 'sin intento en marcha no se cierra la consola'
+    } finally { if (-not $p.HasExited) { $p.Kill() }; $script:BHijo = $null }
+}
+Probar 'bandeja: los argumentos de reconexión los acepta vpn.ps1 y -ReiniciarConsola solo va si se pide' {
+    Afirmar ((Argumentos-Reconectar $Raiz) -notcontains '-ReiniciarConsola')
+    Igual @(Argumentos-Reconectar $Raiz $true)[-2, -1] @('asegurar', '-ReiniciarConsola')
+    Afirmar (@($astVpn.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath }) -contains 'ReiniciarConsola') 'vpn.ps1 no tiene el parámetro -ReiniciarConsola'
 }
 # ---------------------------------------------------------------- final
 Remove-Item $Tmp -Recurse -Force -ErrorAction SilentlyContinue

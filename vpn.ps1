@@ -24,7 +24,7 @@
                          consola visible (doble clic en vpn.cmd) abren FortiClient como antes y sale el UAC.
     desinstalar-tarea    Borra esa tarea programada.
     bandeja              Se queda en el área de notificación con el estado de la VPN (conectada /
-                         reconectando / sin VPN) y un menú: Reconectar, «Borrar los correos leídos»,
+                         reconectando / sin VPN) y un menú: «Reconectar ahora», «Borrar los correos leídos»,
                          registro y Salir. Al abrirse reconecta si no hay VPN (salvo -SinConectar).
                          Si ya está abierta, le pide que reconecte y sale.
     diagnosticar         Solo lectura: versión de FortiClient, servicio y tarea, si el usuario es
@@ -87,6 +87,8 @@ param(
     [switch]$Todos,
     [switch]$Guardar,
     [switch]$ProbarArranque,
+    # Interno: lo pasa «Reconectar ahora» de la bandeja tras cortar un intento a medias.
+    [switch]$ReiniciarConsola,
     # Internos: los pasa instalar-tarea/desinstalar-tarea al relanzarse elevado.
     [string]$CuentaTarea,
     [string]$FicheroConfig
@@ -814,6 +816,12 @@ function Conectar {
     try {
         $cred = Resolver-Credencial
         Log "Credencial: '$($cred.target)' (usuario $($cred.usuario))."
+        if ($ReiniciarConsola) {
+            # El intento cortado pudo dejar FortiClient a medias (pantalla del PIN). Nunca se cierra con VPN conectada.
+            $c = Cerrar-FortiClient -EsperaSeg 5 -PermitirKill
+            if ($c.cerrado) { Log "FortiClient cerrado ($($c.metodo)) para empezar de cero."; Start-Sleep -Seconds 1 }
+            else { Log "FortiClient no se ha cerrado: $($c.motivo)" }
+        }
         $h = Abrir-Consola
         # El tiempo gastado en modos de arranque fallidos no encoge el margen de esperaSeg para el PIN y la conexión.
         if ($script:SegundosPerdidos -gt 0) { $inicio = $inicio.AddSeconds($script:SegundosPerdidos); Log "Consola abierta tras $($script:SegundosPerdidos) s en modos de arranque fallidos: esperaSeg cuenta desde ahí." }

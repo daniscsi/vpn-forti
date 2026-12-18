@@ -286,7 +286,7 @@ Lo crea `instalar.ps1` a partir de `config.ejemplo.json` (no se sube a git). Se 
 | `pin.borrarLeidos` | `false`: «Borrar los correos leídos» (ver «Privacidad del correo»). La bandeja la cambia desde su menú. |
 | `intervaloBandejaSeg` | `15`: cada cuánto mira la bandeja si hay VPN |
 | `autoReconectar` | `true`: la bandeja reconecta sola si la VPN se cae (p. ej. desconexión por inactividad) |
-| `reintentoBandejaSeg` | `300`: espera entre intentos automáticos fallidos de la bandeja |
+| `reintentoBandejaSeg` | `300`: segundos entre intentos automáticos de la bandeja, contados desde que empieza el anterior |
 | `consola.modo` | vacío: modo de arranque de la consola de FortiClient, `A`, `B`, `C` o `D` (ver «La consola de FortiClient no abre»). Lo escribe `probar-arranque -Guardar` (y el instalador); vacío significa probar por orden A, B, C, D. |
 | `consola.esperaSeg` | `40`: lo que espera a que aparezca la ventana de la consola al abrirla |
 | `consola.pruebaSeg` | `30`: lo que espera cada modo en `probar-arranque` |
@@ -402,12 +402,10 @@ Menú del botón derecho:
 |---|---|
 | (estado) | Conectada / Reconectando / Sin VPN. |
 | Hay una versión nueva: reiniciar | Solo visible cuando hay aviso (ver abajo). |
-| Reconectar | Lanza `vpn.ps1 asegurar` en otro proceso (si ya hay VPN no hace nada). Si falla, avisa con un globo. |
+| Reconectar ahora | Lanza `vpn.ps1 asegurar` en otro proceso sin esperar a `reintentoBandejaSeg` (si ya hay VPN no hace nada). Siempre activa (desde la 1.3.4): si la bandeja tiene un intento en marcha, p. ej. colgado tras el PIN, lo corta, cierra FortiClient y empieza otro (pide un PIN nuevo); en los 5 s siguientes a lanzarlo se ignora. Si conecta otra app, no la corta: espera a que termine. Si falla, avisa con un globo. |
 | Borrar los correos leídos | Casilla enlazada a `pin.borrarLeidos` de `config.json` (o el de `VPN_FORTI_CONFIG`): se guarda al marcarla y se relee al abrir el menú. Vale para la siguiente conexión. |
 | Abrir el registro | `vpn.log` en el Bloc de notas. |
 | Salir | Quita el icono y cierra la bandeja. |
-
-No reconecta sola cuando se cae la VPN: solo con «Reconectar», con el acceso directo o con las apps.
 
 ### Aviso de versión nueva
 

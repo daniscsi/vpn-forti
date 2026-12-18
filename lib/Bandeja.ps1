@@ -1,5 +1,5 @@
 ﻿# Icono de vpn-forti en el área de notificación (orden «bandeja» de vpn.ps1, que carga este fichero
-# con dot-source). Menú de botón derecho: estado, Reconectar, «Borrar los correos leídos», registro y Salir.
+# con dot-source). Menú de botón derecho: estado, «Reconectar ahora», «Borrar los correos leídos», registro y Salir.
 # Leer-/Guardar-BorrarLeidos e Icono-ConPunto no dependen de vpn.ps1 y se pueden probar por separado;
 # Iniciar-Bandeja usa Get-Estado, Log, Salir, $FicheroCfg, $FicheroLog y $Cfg de vpn.ps1.
 
@@ -124,16 +124,18 @@ function Poner-TextoBandeja {
     $script:BIcono.Text = $x.Substring(0, [Math]::Min(63, $x.Length))   # NotifyIcon.Text admite como mucho 63 caracteres
 }
 
-function Argumentos-Reconectar([string]$Carpeta) {
+function Argumentos-Reconectar([string]$Carpeta, [bool]$ReiniciarConsola = $false) {
     # Ojo: aquí $PSCommandPath sería este fichero (lib\Bandeja.ps1), no vpn.ps1.
-    return @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$(Join-Path $Carpeta 'vpn.ps1')`"", 'asegurar')
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$(Join-Path $Carpeta 'vpn.ps1')`"", 'asegurar')
+    if ($ReiniciarConsola) { $a += '-ReiniciarConsola' }
+    return $a
 }
 
-function Reconectar-Bandeja {
+function Reconectar-Bandeja([switch]$ReiniciarConsola) {
     if ($script:BHijo -and -not $script:BHijo.HasExited) { return }
     # Proceso aparte: Conectar/Salir hacen exit y cerrarían la bandeja. Relee config.json al arrancar,
     # así que la casilla «Borrar los correos leídos» vale para la siguiente conexión.
-    $a = Argumentos-Reconectar $Raiz
+    $a = Argumentos-Reconectar $Raiz ([bool]$ReiniciarConsola)
     try {
         $script:BHijo = Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList $a -WindowStyle Hidden -PassThru
         [void]$script:BHijo.Handle   # sin tocar Handle, en PS 5.1 ExitCode sale vacío
@@ -141,6 +143,29 @@ function Reconectar-Bandeja {
         Log 'Bandeja: reconectando (asegurar).'
         Poner-EstadoBandeja 'reconectando'
     } catch { Log "Bandeja: no se pudo lanzar la reconexión: $($_.Exception.Message)"; $script:BHijo = $null }
+}
+
+function Decidir-ReconectarAhora([bool]$IntentoVivo, [datetime]$UltimoIntento, [datetime]$Ahora) {
+    # Lógica pura de «Reconectar ahora»: 'lanzar' (no hay intento propio), 'relanzar' (cortar el que está en marcha y
+    # empezar otro) o 'ignorar' (recién lanzado: cada intento pide un PIN por correo, un clic repetido no lo corta).
+    if (-not $IntentoVivo) { return 'lanzar' }
+    if (($Ahora - $UltimoIntento).TotalSeconds -lt 5) { return 'ignorar' }
+    return 'relanzar'
+}
+
+function Reconectar-Ahora {
+    # Opción del menú: no espera a reintentoBandejaSeg ni a que acabe (esperaSeg) un intento colgado.
+    # Solo corta el intento de esta bandeja; si está conectando otra app, «asegurar» espera a que termine.
+    $vivo = [bool]($script:BHijo -and -not $script:BHijo.HasExited)
+    $accion = Decidir-ReconectarAhora $vivo $script:BUltIntento (Get-Date)
+    if ($accion -eq 'ignorar') { Log 'Bandeja: «Reconectar ahora» ignorado: el intento acaba de empezar.'; return }
+    if ($accion -eq 'lanzar') { Reconectar-Bandeja; return }
+    Log 'Bandeja: «Reconectar ahora»: corto el intento en marcha y empiezo otro.'
+    Matar-Arbol $script:BHijo.Id   # con sus hijos: el lector del PIN, su Edge y la ventanita
+    if (-not $script:BHijo.WaitForExit(3000)) { Log 'Bandeja: el intento en marcha no se ha podido cortar; sigo esperándolo.'; return }
+    $script:BHijo = $null   # antes de relanzar: si no, Tic-Bandeja daría el corte por un fallo y sacaría el globo
+    # FortiClient puede quedar a medias (p. ej. en la pantalla del PIN): el intento nuevo lo cierra y lo reabre.
+    Reconectar-Bandeja -ReiniciarConsola
 }
 
 function Tic-Bandeja {
@@ -282,8 +307,8 @@ function Iniciar-Bandeja([bool]$Conectar) {
         $menu = New-Object System.Windows.Forms.ContextMenuStrip
         $script:BMiEstado = New-Object System.Windows.Forms.ToolStripMenuItem 'Comprobando la VPN…'
         $script:BMiEstado.Enabled = $false
-        $script:BMiReconectar = New-Object System.Windows.Forms.ToolStripMenuItem 'Reconectar'
-        $script:BMiReconectar.Add_Click({ Reconectar-Bandeja })
+        $script:BMiReconectar = New-Object System.Windows.Forms.ToolStripMenuItem 'Reconectar ahora'
+        $script:BMiReconectar.Add_Click({ try { Reconectar-Ahora } catch { Log "Bandeja: «Reconectar ahora»: $($_.Exception.Message)" } })
         $script:BMiBorrar = New-Object System.Windows.Forms.ToolStripMenuItem 'Borrar los correos leídos'
         $script:BMiBorrar.CheckOnClick = $true
         $script:BMiBorrar.ToolTipText = 'Tras leer el PIN, manda ese correo a Elementos eliminados'
@@ -311,7 +336,6 @@ function Iniciar-Bandeja([bool]$Conectar) {
         $menu.Add_Opening({
                 # Se relee al abrir el menú por si se ha cambiado config.json a mano.
                 $script:BMiBorrar.Checked = Leer-BorrarLeidos $FicheroCfg
-                $script:BMiReconectar.Enabled = -not ($script:BHijo -and -not $script:BHijo.HasExited)
             })
 
         $script:BIcono = New-Object System.Windows.Forms.NotifyIcon
